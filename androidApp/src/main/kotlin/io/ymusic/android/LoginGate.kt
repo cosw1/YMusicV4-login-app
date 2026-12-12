@@ -43,7 +43,7 @@ internal sealed interface LoginResult {
     data class Valid(val expiresAt: String?) : LoginResult
     data object Invalid : LoginResult; data object Expired : LoginResult; data object Blocked : LoginResult; data object NetworkError : LoginResult
 }
-internal suspend fun validateCode(code: String, deviceId: String): LoginResult = withContext(Dispatchers.IO) {
+internal suspend fun validateCode(code: String, deviceId: String = ""): LoginResult = withContext(Dispatchers.IO) {
     try {
         val conn = (URL(PANEL_LOGIN_URL).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"; connectTimeout = 10_000; readTimeout = 10_000; doOutput = true
