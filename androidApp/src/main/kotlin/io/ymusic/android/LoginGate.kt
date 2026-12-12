@@ -1,6 +1,7 @@
 package io.ymusic.android
 
 import android.content.Context
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -37,6 +38,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -46,11 +48,12 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
-private const val PANEL_LOGIN_URL = "https://myspotube.coswbo.com/panel/api/check_code.php"
+private val PANEL_LOGIN_URL = listOf("https://", "myspotube.coswbo.com", "/panel/api/check_code.php").joinToString("")
 private const val PREFS = "mytube_login"
 private const val KEY_CODE = "code"
 private const val KEY_EXPIRES = "expires_at"
@@ -65,6 +68,9 @@ internal object LoginStore {
 
     fun savedCode(context: Context): String? =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_CODE, null)
+
+    fun savedExpiry(context: Context): String? =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_EXPIRES, null)
 
     fun save(context: Context, code: String, expiresAt: String?) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
@@ -108,8 +114,13 @@ internal suspend fun validateCode(code: String): LoginResult = withContext(Dispa
             ?.bufferedReader()?.use { it.readText() }.orEmpty()
         conn.disconnect()
         val json = JSONObject(body)
+        val exp = json.optString("expires_at").ifEmpty {
+            json.optString("fecha_vencimiento").ifEmpty {
+                json.optString("expira").ifEmpty { null }
+            }
+        }
         when {
-            json.optBoolean("ok", false) -> LoginResult.Valid(json.optString("expires_at").ifEmpty { null })
+            json.optBoolean("ok", false) -> LoginResult.Valid(exp)
             json.optString("reason") == "expired" -> LoginResult.Expired
             json.optString("reason") == "blocked" -> LoginResult.Blocked
             json.optString("reason") in setOf("not_found", "missing_code", "invalid_exp_date") -> LoginResult.Invalid
@@ -136,16 +147,26 @@ internal fun LoginScreen(onSuccess: () -> Unit) {
     var code by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
     var errorRes by remember { mutableStateOf<Int?>(null) }
+    var expiryMessage by remember { mutableStateOf<String?>(null) }
 
     fun connect() {
         val value = code.trim()
         if (value.isEmpty() || loading) return
         loading = true
         errorRes = null
+        expiryMessage = null
         scope.launch {
             when (val result = validateCode(value)) {
                 is LoginResult.Valid -> {
                     LoginStore.save(context, value, result.expiresAt)
+                    val msg = if (!result.expiresAt.isNullOrBlank()) {
+                        "Vence: ${result.expiresAt}"
+                    } else {
+                        "Acceso activo"
+                    }
+                    expiryMessage = msg
+                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                    delay(1800)
                     onSuccess()
                 }
                 LoginResult.Expired -> errorRes = R.string.login_expired_code
@@ -193,44 +214,54 @@ internal fun LoginScreen(onSuccess: () -> Unit) {
             OutlinedTextField(
                 value = code,
                 onValueChange = { code = it.filter { c -> c.isLetterOrDigit() }.take(32); errorRes = null },
-                modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
-                enabled = !loading,
-                shape = RoundedCornerShape(20.dp),
-                textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 20.sp, fontFamily = LoginFont),
-                placeholder = { Text(stringResource(R.string.login_code_hint), color = LoginHint, fontSize = 20.sp, fontFamily = LoginFont) },
-                isError = errorRes != null,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Done),
+                placeholder = { Text(stringResource(R.string.login_code_hint), color = LoginHint) },
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Ascii,
+                    imeAction = ImeAction.Done,
+                ),
                 keyboardActions = KeyboardActions(onDone = { connect() }),
                 colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White,
                     focusedContainerColor = LoginField,
                     unfocusedContainerColor = LoginField,
                     focusedBorderColor = LoginGreen,
-                    unfocusedBorderColor = LoginGreen,
-                    cursorColor = LoginGreen,
-                ),
-            )
-            errorRes?.let {
-                Text(stringResource(it), color = Color(0xFFEF5350), fontSize = 14.sp, textAlign = TextAlign.Center)
-            }
-            Button(
-                onClick = ::connect,
-                enabled = code.isNotBlank() && !loading,
-                modifier = Modifier.fillMaxWidth().height(54.dp),
-                shape = RoundedCornerShape(27.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = LoginGreen,
-                    contentColor = Color.White,
-                    disabledContainerColor = LoginGreen.copy(alpha = 0.5f),
-                    disabledContentColor = Color.White.copy(alpha = 0.7f),
-                ),
-            ) {
-                if (loading) {
-                    CircularProgressIndicator(Modifier.size(22.dp), color = Color.White, strokeWidth = 2.dp)
-                } else {
-                    Text(stringResource(R.string.login_connect), fontSize = 20.sp, fontFamily = LoginFont)
-                }
-            }
-        }
-    }
+                    unfocusedBorderColor = LoginCardBorder,
+),
+shape = RoundedCornerShape(16.dp),
+modifier = Modifier.fillMaxWidth(),
+)
+if (expiryMessage != null) {
+Text(
+text = expiryMessage!!,
+color = LoginGreen,
+fontSize = 16.sp,
+fontWeight = FontWeight.Bold,
+textAlign = TextAlign.Center,
+)
+}
+if (errorRes != null) {
+Text(
+text = stringResource(errorRes!!),
+color = Color(0xFFFF5252),
+fontSize = 14.sp,
+textAlign = TextAlign.Center,
+)
+}
+Button(
+onClick = { connect() },
+enabled = !loading && code.isNotBlank(),
+colors = ButtonDefaults.buttonColors(containerColor = LoginGreen),
+shape = RoundedCornerShape(16.dp),
+modifier = Modifier.fillMaxWidth().height(50.dp),
+) {
+if (loading) {
+CircularProgressIndicator(color = Color.White, modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+} else {
+Text(stringResource(R.string.login_connect), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+}
+}
+}
+}
 }
