@@ -109,4 +109,3 @@ internal fun LoginScreen(onSuccess: () -> Unit) {
         }
     }
 }
-}
