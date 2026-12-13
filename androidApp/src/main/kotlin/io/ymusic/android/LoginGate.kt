@@ -21,7 +21,7 @@ import java.util.*
 import kotlinx.coroutines.*
 import org.json.JSONObject
 
-private val PANEL_LOGIN_URL = listOf("https://", "myspotube.", "coswbo.com", "/panel/api/check_code.php").joinToString("")
+private val PANEL_LOGIN_URL = listOf("https://", "mytubepremiun.", "coswbo.com", "/panel/api/check_code.php").joinToString("")
 private const val PREFS = "mytube_login"
 
 internal object LoginStore {
